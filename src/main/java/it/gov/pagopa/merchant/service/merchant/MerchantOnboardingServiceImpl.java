@@ -52,7 +52,7 @@ public class MerchantOnboardingServiceImpl implements MerchantOnboardingService 
                             .formatted(merchantId, initiativeId));
         }
 
-        if (initiative.isMerchantsBlacklist()) {
+        if (Boolean.TRUE.equals(initiative.getMerchantsBlacklist())) {
             merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
         }
 

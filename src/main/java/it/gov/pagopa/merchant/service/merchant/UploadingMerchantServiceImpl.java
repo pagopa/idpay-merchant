@@ -297,7 +297,7 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
                 String ibanOld = merchant.getIban();
                 boolean existsMerchantInitiative = merchant.getInitiativeList().stream().anyMatch(i -> i.getInitiativeId().equals(initiativeId));
                 if (!existsMerchantInitiative) {
-                    if (initiativeDTO.isMerchantsBlacklist()) {
+                    if (Boolean.TRUE.equals(initiativeDTO.getMerchantsBlacklist())) {
                         merchantBlacklistService.checkAdhesion(
                                 initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
                         if (!Objects.equals(merchant.getVatNumber(), splitStr[VAT_INDEX])) {

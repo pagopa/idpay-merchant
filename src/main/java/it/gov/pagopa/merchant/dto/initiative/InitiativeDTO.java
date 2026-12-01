@@ -20,5 +20,5 @@ public class InitiativeDTO {
     private GeneralInfoDTO general;
     private String status;
     private List<String> atecoCodes;
-    private boolean merchantsBlacklist;
+    private Boolean merchantsBlacklist;
 }
