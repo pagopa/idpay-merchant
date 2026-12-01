@@ -28,7 +28,7 @@ public class PointOfSaleValidator {
 
     private static final String REGEX_PHONE = "^\\+?\\d{7,15}$";
     // Keep aligned with idpay-portal-merchants-frontend (config.json, regex.url).
-    private static final String REGEX_LINK = "^https?:\\/\\/(?![wW]{3}\\.[a-zA-Z0-9-]+(?:\\/|$))(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}(?:\\/[^\\s]*)?$";
+    private static final String REGEX_LINK = "^https:\\/\\/(?![wW]{3}\\.[a-zA-Z0-9-]+(?:\\/|$))(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}(?:\\/[^\\s]*)?$";
     private static final String REGEX_EMAIL = "^(?=.{1,255}$)[A-Za-z0-9]([A-Za-z0-9+_-]*(\\.[A-Za-z0-9+_-]+)*)?@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$";
 
     private final int posDefaultMaxSizeRequest;
@@ -166,10 +166,11 @@ public class PointOfSaleValidator {
 
     private void checkDuplicateOnline(PointOfSaleDTO pos, int index,  Set<String> seen,  List<ValidationErrorDetail> errors) {
                 String key = pos.getType()
-                + "|" + Utilities.normalizeWebsiteHost(pos.getWebsite());
+                + "|" + Utilities.sanitizeDomain(pos.getWebsite())
+                + "|" + Utilities.normalizeFranchiseName(pos.getFranchiseName());
 
         if (!seen.add(key)) {
-            errors.add(buildError(index, "website", pos.getWebsite(),
+            errors.add(buildError(index, "type|website|franchiseName", key,
                     PointOfSaleConstants.CODE_ALREADY_REGISTERED,
                     "Duplicate online point of sale in request"));
         }
