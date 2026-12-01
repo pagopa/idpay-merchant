@@ -12,6 +12,7 @@ import it.gov.pagopa.merchant.dto.initiative.InitiativeDTO;
 import it.gov.pagopa.merchant.event.producer.CommandsProducer;
 import it.gov.pagopa.merchant.exception.custom.FileOperationException;
 import it.gov.pagopa.merchant.exception.custom.InitiativeInvocationException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistDeniedException;
 import it.gov.pagopa.merchant.model.Initiative;
 import it.gov.pagopa.merchant.model.Merchant;
 import it.gov.pagopa.merchant.model.MerchantFile;
@@ -35,6 +36,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 import static it.gov.pagopa.common.utils.CommonConstants.ZONEID;
 
@@ -69,6 +71,7 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
     private final CommandsProducer commandsProducer;
     private final MerchantErrorNotifierService merchantErrorNotifierService;
     private final ObjectReader objectReader;
+    private final MerchantBlacklistService merchantBlacklistService;
 
     public UploadingMerchantServiceImpl(MerchantFileRepository merchantFileRepository,
                                         MerchantRepository merchantRepository,
@@ -77,7 +80,8 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
                                         AuditUtilities auditUtilities, CommandsProducer commandsProducer,
                                         MerchantErrorNotifierService merchantErrorNotifierService,
                                         @Value("${spring.application.name}") String applicationName,
-                                        ObjectMapper objectMapper) {
+                                        ObjectMapper objectMapper,
+                                        MerchantBlacklistService merchantBlacklistService) {
         super(applicationName);
         this.merchantFileRepository = merchantFileRepository;
         this.merchantRepository = merchantRepository;
@@ -85,6 +89,7 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
         this.merchantFileStorageConnector = merchantFileStorageConnector;
         this.auditUtilities = auditUtilities;
         this.commandsProducer = commandsProducer;
+        this.merchantBlacklistService = merchantBlacklistService;
 
         this.merchantErrorNotifierService = merchantErrorNotifierService;
         this.objectReader = objectMapper.readerFor(new TypeReference<List<StorageEventDTO>>() {
@@ -292,6 +297,13 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
                 String ibanOld = merchant.getIban();
                 boolean existsMerchantInitiative = merchant.getInitiativeList().stream().anyMatch(i -> i.getInitiativeId().equals(initiativeId));
                 if (!existsMerchantInitiative) {
+                    if (initiativeDTO.isMerchantsBlacklist()) {
+                        merchantBlacklistService.checkAdhesion(
+                                initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
+                        if (!Objects.equals(merchant.getVatNumber(), splitStr[VAT_INDEX])) {
+                            merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), splitStr[VAT_INDEX]);
+                        }
+                    }
                     merchant.getInitiativeList().add(createMerchantInitiative(initiativeDTO));
                 }
                 if (!ibanNew.equals(ibanOld)) {
@@ -311,6 +323,10 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
             });
 
             return true;
+        } catch (MerchantBlacklistDeniedException e) {
+            merchantFileRepository.setMerchantFileStatus(initiativeId, fileName, MerchantConstants.Status.MERCHANT_SAVING_KO);
+            auditUtilities.logUploadMerchantKO(initiativeId, entityId, fileName, e.getCode());
+            return false;
         } catch (Exception e) {
             log.error("[SAVE_MERCHANTS] - Initiative: {} - file: {}. Merchants saving failed:", initiativeId, fileName, e);
             merchantFileRepository.setMerchantFileStatus(initiativeId, fileName, MerchantConstants.Status.MERCHANT_SAVING_KO);
