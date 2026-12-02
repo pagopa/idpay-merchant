@@ -15,6 +15,7 @@ import it.gov.pagopa.merchant.dto.StorageEventDTO;
 import it.gov.pagopa.merchant.dto.initiative.InitiativeDTO;
 import it.gov.pagopa.merchant.event.producer.CommandsProducer;
 import it.gov.pagopa.merchant.exception.custom.FileOperationException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistDeniedException;
 import it.gov.pagopa.merchant.model.Merchant;
 import it.gov.pagopa.merchant.model.MerchantFile;
 import it.gov.pagopa.merchant.repository.MerchantFileRepository;
@@ -71,6 +72,8 @@ class UploadingMerchantServiceTest {
     @Mock
     private MerchantErrorNotifierService merchantErrorNotifierServiceMock;
     @Mock
+    private MerchantBlacklistService merchantBlacklistService;
+    @Mock
     Message<String> message;
     @Mock
     Throwable exception;
@@ -88,10 +91,10 @@ class UploadingMerchantServiceTest {
     void setUp() {
         uploadingMerchantService = new UploadingMerchantServiceImpl(merchantFileRepositoryMock, repositoryMock, initiativeRestConnectorMock,
                 merchantFileStorageConnectorMock, auditUtilitiesMock, commandsProducerMock, merchantErrorNotifierServiceMock, APPLICATION_NAME, TestUtils.objectMapper,
-                org.mockito.Mockito.mock(MerchantBlacklistService.class));
+                merchantBlacklistService);
         uploadingMerchantServiceImpl = new UploadingMerchantServiceImpl(merchantFileRepositoryMock, repositoryMock, initiativeRestConnectorMock,
                 merchantFileStorageConnectorMock, auditUtilitiesMock, commandsProducerMock, merchantErrorNotifierServiceMock, APPLICATION_NAME, TestUtils.objectMapper,
-                org.mockito.Mockito.mock(MerchantBlacklistService.class));
+                merchantBlacklistService);
     }
     @Test
     void uploadMerchantFile_ValidFile() throws IOException {
@@ -267,9 +270,55 @@ class UploadingMerchantServiceTest {
                 uploadingMerchantService.execute(buildMessage(storageEventDTOS))
         );
         verify(repositoryMock, times(3)).findByFiscalCodeAndAcquirerId(Mockito.anyString(),Mockito.anyString());
+        verifyNoInteractions(merchantBlacklistService);
 
         inputStream.close();
         outputStream.close();
+    }
+
+    @Test
+    void ingestionMerchantFile_blocksOnMatchWithVatNumberFromFile() throws IOException {
+        configureMerchantFileDownloadMock(PATH_VALID_FILE_2);
+        InitiativeDTO initiative = InitiativeBeneficiaryViewDTOFaker.mockInstance(1);
+        initiative.setMerchantsBlacklist(true);
+        when(initiativeRestConnectorMock.getInitiativeDetail(INITIATIVE_ID)).thenReturn(initiative);
+        Merchant merchant = Merchant.builder().fiscalCode("RNZPMP80A44X000M").vatNumber("01234567890").build();
+        when(repositoryMock.findByFiscalCodeAndAcquirerId("RNZPMP80A44X000M", ACQUIRER_ID))
+                .thenReturn(Optional.of(merchant));
+        doAnswer(invocation -> {
+            if ("RNZPMP80A44X000M".equals(invocation.getArgument(2))) {
+                throw new MerchantBlacklistDeniedException();
+            }
+            return null;
+        }).when(merchantBlacklistService)
+                .checkAdhesion(eq(INITIATIVE_ID), eq("RNZPMP80A44X000M"), anyString());
+
+        uploadingMerchantService.execute(buildMessage(List.of(StorageEventDTOFaker.mockInstance(1))));
+
+        verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, "RNZPMP80A44X000M", "01234567890");
+        verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, "RNZPMP80A44X000M", "RNZPMP80A44X000M");
+        verify(merchantFileRepositoryMock).setMerchantFileStatus(
+                INITIATIVE_ID, FILENAME, MerchantConstants.Status.MERCHANT_SAVING_KO);
+        verify(auditUtilitiesMock).logUploadMerchantKO(INITIATIVE_ID, "ORGANIZATIONID1", FILENAME,
+                ExceptionCode.MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST);
+        verify(repositoryMock, never()).save(any());
+        verifyNoInteractions(commandsProducerMock);
+    }
+
+    @Test
+    void ingestionMerchantFile_savesNewMerchantsAfterSuccessfulBlacklistChecks() throws IOException {
+        configureMerchantFileDownloadMock(PATH_VALID_FILE_2);
+        InitiativeDTO initiative = InitiativeBeneficiaryViewDTOFaker.mockInstance(1);
+        initiative.setMerchantsBlacklist(true);
+        when(initiativeRestConnectorMock.getInitiativeDetail(INITIATIVE_ID)).thenReturn(initiative);
+        when(commandsProducerMock.sendCommand(any())).thenReturn(true);
+
+        uploadingMerchantService.execute(buildMessage(List.of(StorageEventDTOFaker.mockInstance(1))));
+
+        verify(merchantBlacklistService, times(3)).checkAdhesion(eq(INITIATIVE_ID), anyString(), anyString());
+        verify(repositoryMock, times(3)).save(any());
+        verify(merchantFileRepositoryMock).setMerchantFileStatus(
+                INITIATIVE_ID, FILENAME, MerchantConstants.Status.PROCESSED);
     }
 
     @Test
