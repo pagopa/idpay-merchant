@@ -297,13 +297,7 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
                 String ibanOld = merchant.getIban();
                 boolean existsMerchantInitiative = merchant.getInitiativeList().stream().anyMatch(i -> i.getInitiativeId().equals(initiativeId));
                 if (!existsMerchantInitiative) {
-                    if (Boolean.TRUE.equals(initiativeDTO.getMerchantsBlacklist())) {
-                        merchantBlacklistService.checkAdhesion(
-                                initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
-                        if (!Objects.equals(merchant.getVatNumber(), splitStr[VAT_INDEX])) {
-                            merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), splitStr[VAT_INDEX]);
-                        }
-                    }
+                    checkBlacklist(initiativeDTO.getMerchantsBlacklist(), initiativeId, merchant, splitStr[VAT_INDEX]);
                     merchant.getInitiativeList().add(createMerchantInitiative(initiativeDTO));
                 }
                 if (!ibanNew.equals(ibanOld)) {
@@ -334,6 +328,17 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
             throw new FileOperationException(ExceptionMessage.MERCHANT_SAVING_ERROR, e);
         } finally {
             Utilities.performanceLog(startTime, "SAVE_MERCHANTS");
+        }
+    }
+
+    private void checkBlacklist(Boolean enabled, String initiativeId, Merchant merchant, String uploadedVatNumber) {
+        if (!Boolean.TRUE.equals(enabled)) {
+            return;
+        }
+
+        merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
+        if (!Objects.equals(merchant.getVatNumber(), uploadedVatNumber)) {
+            merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), uploadedVatNumber);
         }
     }
 
