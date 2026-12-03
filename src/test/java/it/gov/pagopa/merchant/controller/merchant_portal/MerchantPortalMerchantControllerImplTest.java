@@ -10,6 +10,8 @@ import it.gov.pagopa.merchant.dto.*;
 import it.gov.pagopa.merchant.dto.initiative.InitiativeResponse;
 import it.gov.pagopa.merchant.dto.pdnd.PageResponse;
 import it.gov.pagopa.merchant.exception.custom.MerchantNotFoundException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistDeniedException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistUnavailableException;
 import it.gov.pagopa.merchant.service.MerchantService;
 import it.gov.pagopa.merchant.service.ReportedUserService;
 import it.gov.pagopa.merchant.service.merchant.MerchantOnboardingService;
@@ -43,6 +45,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(value={MerchantPortalMerchantControllerImpl.class}, excludeAutoConfiguration = { UserDetailsServiceAutoConfiguration.class , SecurityAutoConfiguration.class})
@@ -297,6 +300,28 @@ class MerchantPortalMerchantControllerImplTest {
 
         Assertions.assertEquals(expectedResponse, response);
         verify(merchantServiceMock).processMerchantInitiatives(anyString(), anyString(), any());
+    }
+
+    @Test
+    void onboardMerchantInitiative_blacklisted() throws Exception {
+        when(merchantOnboardingService.onboardMerchant(MERCHANT_ID, INITIATIVE_ID))
+                .thenThrow(new MerchantBlacklistDeniedException());
+
+        mockMvc.perform(put("/idpay/merchant/portal/initiatives/{initiativeId}/onboarding", INITIATIVE_ID)
+                        .header("x-merchant-id", MERCHANT_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST"));
+    }
+
+    @Test
+    void onboardMerchantInitiative_blacklistUnavailable() throws Exception {
+        when(merchantOnboardingService.onboardMerchant(MERCHANT_ID, INITIATIVE_ID))
+                .thenThrow(new MerchantBlacklistUnavailableException(null));
+
+        mockMvc.perform(put("/idpay/merchant/portal/initiatives/{initiativeId}/onboarding", INITIATIVE_ID)
+                        .header("x-merchant-id", MERCHANT_ID))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("MERCHANT_ELIGIBILITY_UNAVAILABLE"));
     }
 
     @Test

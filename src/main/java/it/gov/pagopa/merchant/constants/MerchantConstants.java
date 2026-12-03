@@ -16,6 +16,7 @@ public class MerchantConstants {
     }
 
     public static final String PROCESSED = "PROCESSED";
+    public static final String PARTIALLY_PROCESSED = "PARTIALLY_PROCESSED";
     public static final String ON_EVALUATION = "ON_EVALUATION";
     public static final String STORAGE_KO = "STORAGE_KO";
     public static final String DOWNLOAD_KO = "DOWNLOAD_KO";
@@ -64,6 +65,8 @@ public class MerchantConstants {
     public static final String VALIDATION_ERROR = "VALIDATION_ERROR";
     public static final String MERCHANT_ALREDY_ONBORDED = "MERCHANT_ALREDY_ONBORDED";
     public static final String MERCHANT_NOT_ELIGIBLE = "MERCHANT_NOT_ELIGIBLE";
+    public static final String MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST = "MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST";
+    public static final String MERCHANT_ELIGIBILITY_UNAVAILABLE = "MERCHANT_ELIGIBILITY_UNAVAILABLE";
     public static final String INITIATIVE_NOT_VALID = "INITIATIVE_NOT_VALID";
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
     public static final String RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND";
