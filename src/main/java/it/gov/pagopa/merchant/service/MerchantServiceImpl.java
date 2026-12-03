@@ -60,8 +60,11 @@ public class MerchantServiceImpl implements MerchantService {
   private final PdndInfoCamereConnectorImpl pdndConnector;
   private final InitiativeRestClient initiativeRestClient;
   private final TransactionConnector transactionConnector;
+  private final MerchantBlacklistService merchantBlacklistService;
 
   private static final int REWARD_BATCH_PAGE_SIZE = 100;
+  private static final String ONBOARDABLE = "ONBOARDABLE";
+  private static final String NOT_ONBOARDABLE = "NOT_ONBOARDABLE";
 
   public MerchantServiceImpl(MerchantDetailService merchantDetailService,
                              MerchantListService merchantListService,
@@ -78,7 +81,8 @@ public class MerchantServiceImpl implements MerchantService {
                              @Value("${keycloak.admin.realm}") String realm,
                              PdndInfoCamereConnectorImpl pdndConnector,
                               InitiativeRestClient initiativeRestClient,
-                              TransactionConnector transactionConnector) {
+                              TransactionConnector transactionConnector,
+                              MerchantBlacklistService merchantBlacklistService) {
     this.merchantDetailService = merchantDetailService;
     this.merchantListService = merchantListService;
     this.merchantProcessOperationService = merchantProcessOperationService;
@@ -95,6 +99,7 @@ public class MerchantServiceImpl implements MerchantService {
     this.pdndConnector = pdndConnector;
     this.initiativeRestClient = initiativeRestClient;
     this.transactionConnector = transactionConnector;
+    this.merchantBlacklistService = merchantBlacklistService;
   }
 
   @Override
@@ -242,6 +247,8 @@ public class MerchantServiceImpl implements MerchantService {
             ? remoteResponse.getContent()
             : Collections.emptyList();
 
+    applyBlacklistToOnboardableInitiatives(content, merchant);
+
     long totalElements = remoteResponse != null
             ? remoteResponse.getTotalElements()
             : 0L;
@@ -252,6 +259,25 @@ public class MerchantServiceImpl implements MerchantService {
             sanitizeString(merchantId));
 
     return new PageImpl<>(content, pageable, totalElements);
+  }
+
+  private void applyBlacklistToOnboardableInitiatives(List<InitiativeResponse> initiatives, Merchant merchant) {
+    List<InitiativeResponse> candidates = initiatives.stream()
+            .filter(initiative -> ONBOARDABLE.equals(initiative.getOnboardStatus()))
+            .filter(initiative -> Boolean.TRUE.equals(initiative.getMerchantsBlacklist()))
+            .toList();
+    if (candidates.isEmpty()) {
+      return;
+    }
+
+    Set<String> candidateIds = candidates.stream()
+            .map(InitiativeResponse::getInitiativeId)
+            .collect(Collectors.toSet());
+    Set<String> blockedIds = merchantBlacklistService.findBlockedInitiatives(
+            candidateIds, merchant.getFiscalCode(), merchant.getVatNumber());
+    candidates.stream()
+            .filter(initiative -> blockedIds.contains(initiative.getInitiativeId()))
+            .forEach(initiative -> initiative.setOnboardStatus(NOT_ONBOARDABLE));
   }
 
     @Override

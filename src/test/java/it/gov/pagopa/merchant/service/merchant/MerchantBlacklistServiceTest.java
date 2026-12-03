@@ -1,6 +1,7 @@
 package it.gov.pagopa.merchant.service.merchant;
 
 import it.gov.pagopa.merchant.model.MerchantBlacklistEntry;
+import it.gov.pagopa.merchant.repository.MerchantBlacklistRepository;
 import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistDeniedException;
 import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistUnavailableException;
 import java.util.List;
@@ -21,7 +22,8 @@ import static org.mockito.Mockito.*;
 
 class MerchantBlacklistServiceTest {
     private final MongoTemplate mongoTemplate = mock(MongoTemplate.class);
-    private final MerchantBlacklistService service = new MerchantBlacklistService(mongoTemplate);
+    private final MerchantBlacklistService service =
+            new MerchantBlacklistService(new MerchantBlacklistRepository(mongoTemplate));
 
     @Test
     void queriesActiveEntriesByInitiativeAndEitherIdentifier() {
