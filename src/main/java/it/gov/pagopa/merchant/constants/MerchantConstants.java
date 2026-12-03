@@ -16,6 +16,7 @@ public class MerchantConstants {
     }
 
     public static final String PROCESSED = "PROCESSED";
+    public static final String PARTIALLY_PROCESSED = "PARTIALLY_PROCESSED";
     public static final String ON_EVALUATION = "ON_EVALUATION";
     public static final String STORAGE_KO = "STORAGE_KO";
     public static final String DOWNLOAD_KO = "DOWNLOAD_KO";

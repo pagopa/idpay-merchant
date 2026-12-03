@@ -35,8 +35,10 @@ import java.io.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import static it.gov.pagopa.common.utils.CommonConstants.ZONEID;
 
@@ -284,43 +286,25 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
         try (byteFile;
              BufferedReader br = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(byteFile.toByteArray())))) {
 
-            br.lines().skip(1).forEach(line -> {
-                String[] splitStr = line.split(COMMA);
-                Merchant merchant = merchantRepository.findByFiscalCodeAndAcquirerId(splitStr[FISCAL_CODE_INDEX], splitStr[ACQUIRER_INDEX])
-                        .orElse(createNewMerchant(splitStr));
+            Set<Integer> blockedRows = Boolean.TRUE.equals(initiativeDTO.getMerchantsBlacklist())
+                    ? findBlacklistedRows(byteFile, initiativeId) : Set.of();
 
-                if (merchant.getInitiativeList() == null) {
-                    merchant.setInitiativeList(new ArrayList<>());
+            br.readLine(); // CSV header
+            int rowNumber = 1;
+            int savedRows = 0;
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (!blockedRows.contains(++rowNumber)) {
+                    saveMerchantRow(line.split(COMMA), initiativeDTO, initiativeId);
+                    savedRows++;
                 }
+            }
 
-                String ibanNew = splitStr[IBAN_INDEX];
-                String ibanOld = merchant.getIban();
-                boolean existsMerchantInitiative = merchant.getInitiativeList().stream().anyMatch(i -> i.getInitiativeId().equals(initiativeId));
-                if (!existsMerchantInitiative) {
-                    checkBlacklist(initiativeDTO.getMerchantsBlacklist(), initiativeId, merchant, splitStr[VAT_INDEX]);
-                    merchant.getInitiativeList().add(createMerchantInitiative(initiativeDTO));
-                }
-                if (!ibanNew.equals(ibanOld)) {
-                    merchant.setBusinessName(splitStr[BUSINESS_NAME_INDEX]);
-                    merchant.setLegalOfficeAddress(splitStr[LEGAL_OFFICE_ADDRESS_INDEX]);
-                    merchant.setLegalOfficeMunicipality(splitStr[LEGAL_OFFICE_MUNICIPALITY_INDEX]);
-                    merchant.setLegalOfficeProvince(splitStr[LEGAL_OFFICE_PROVINCE_INDEX]);
-                    merchant.setLegalOfficeZipCode(splitStr[LEGAL_OFFICE_ZIP_INDEX]);
-                    merchant.setCertifiedEmail(splitStr[EMAIL_INDEX]);
-                    merchant.setVatNumber(splitStr[VAT_INDEX]);
-                    merchant.setIban(splitStr[IBAN_INDEX]);
-                    merchant.setEnabled(true);
-                }
-                merchant.setUpdateDate(LocalDateTime.now(ZONEID));
-                merchantRepository.save(merchant);
-                initializeMerchantStatistics(initiativeId, merchant.getMerchantId());
-            });
-
+            if (!blockedRows.isEmpty()) {
+                recordBlacklistRejections(initiativeId, entityId, fileName, blockedRows, savedRows);
+                return false;
+            }
             return true;
-        } catch (MerchantBlacklistDeniedException e) {
-            merchantFileRepository.setMerchantFileStatus(initiativeId, fileName, MerchantConstants.Status.MERCHANT_SAVING_KO);
-            auditUtilities.logUploadMerchantKO(initiativeId, entityId, fileName, e.getCode());
-            return false;
         } catch (Exception e) {
             log.error("[SAVE_MERCHANTS] - Initiative: {} - file: {}. Merchants saving failed:", initiativeId, fileName, e);
             merchantFileRepository.setMerchantFileStatus(initiativeId, fileName, MerchantConstants.Status.MERCHANT_SAVING_KO);
@@ -331,11 +315,70 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
         }
     }
 
-    private void checkBlacklist(Boolean enabled, String initiativeId, Merchant merchant, String uploadedVatNumber) {
-        if (!Boolean.TRUE.equals(enabled)) {
-            return;
+    private Set<Integer> findBlacklistedRows(ByteArrayOutputStream byteFile, String initiativeId) throws IOException {
+        Set<Integer> blockedRows = new LinkedHashSet<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new ByteArrayInputStream(byteFile.toByteArray())))) {
+            reader.readLine(); // CSV header
+            int rowNumber = 1;
+            String line;
+            while ((line = reader.readLine()) != null) {
+                rowNumber++;
+                String[] fields = line.split(COMMA);
+                Merchant merchant = findOrCreateMerchant(fields);
+                boolean alreadyAdhered = merchant.getInitiativeList() != null
+                        && merchant.getInitiativeList().stream().anyMatch(i -> initiativeId.equals(i.getInitiativeId()));
+                if (!alreadyAdhered) {
+                    try {
+                        checkBlacklist(initiativeId, merchant, fields[VAT_INDEX]);
+                    } catch (MerchantBlacklistDeniedException e) {
+                        blockedRows.add(rowNumber);
+                    }
+                }
+            }
         }
+        return blockedRows;
+    }
 
+    private void recordBlacklistRejections(String initiativeId, String entityId, String fileName,
+                                           Set<Integer> blockedRows, int savedRows) {
+        String status = savedRows == 0 ? MerchantConstants.Status.MERCHANT_SAVING_KO
+                : MerchantConstants.Status.PARTIALLY_PROCESSED;
+        merchantFileRepository.setMerchantFileStatus(initiativeId, fileName, status);
+        auditUtilities.logUploadMerchantKO(initiativeId, entityId, fileName,
+                MerchantConstants.ExceptionCode.MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST + " rows=" + blockedRows);
+    }
+
+    private void saveMerchantRow(String[] fields, InitiativeDTO initiativeDTO, String initiativeId) {
+        Merchant merchant = findOrCreateMerchant(fields);
+        if (merchant.getInitiativeList() == null) {
+            merchant.setInitiativeList(new ArrayList<>());
+        }
+        if (merchant.getInitiativeList().stream().noneMatch(i -> i.getInitiativeId().equals(initiativeId))) {
+            merchant.getInitiativeList().add(createMerchantInitiative(initiativeDTO));
+        }
+        if (!fields[IBAN_INDEX].equals(merchant.getIban())) {
+            merchant.setBusinessName(fields[BUSINESS_NAME_INDEX]);
+            merchant.setLegalOfficeAddress(fields[LEGAL_OFFICE_ADDRESS_INDEX]);
+            merchant.setLegalOfficeMunicipality(fields[LEGAL_OFFICE_MUNICIPALITY_INDEX]);
+            merchant.setLegalOfficeProvince(fields[LEGAL_OFFICE_PROVINCE_INDEX]);
+            merchant.setLegalOfficeZipCode(fields[LEGAL_OFFICE_ZIP_INDEX]);
+            merchant.setCertifiedEmail(fields[EMAIL_INDEX]);
+            merchant.setVatNumber(fields[VAT_INDEX]);
+            merchant.setIban(fields[IBAN_INDEX]);
+            merchant.setEnabled(true);
+        }
+        merchant.setUpdateDate(LocalDateTime.now(ZONEID));
+        merchantRepository.save(merchant);
+        initializeMerchantStatistics(initiativeId, merchant.getMerchantId());
+    }
+
+    private Merchant findOrCreateMerchant(String[] fields) {
+        return merchantRepository.findByFiscalCodeAndAcquirerId(fields[FISCAL_CODE_INDEX], fields[ACQUIRER_INDEX])
+                .orElseGet(() -> createNewMerchant(fields));
+    }
+
+    private void checkBlacklist(String initiativeId, Merchant merchant, String uploadedVatNumber) {
         merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
         if (!Objects.equals(merchant.getVatNumber(), uploadedVatNumber)) {
             merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), uploadedVatNumber);

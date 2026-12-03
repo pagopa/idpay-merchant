@@ -283,24 +283,70 @@ class UploadingMerchantServiceTest {
         initiative.setMerchantsBlacklist(true);
         when(initiativeRestConnectorMock.getInitiativeDetail(INITIATIVE_ID)).thenReturn(initiative);
         Merchant merchant = Merchant.builder().fiscalCode("RNZPMP80A44X000M").vatNumber("01234567890").build();
-        when(repositoryMock.findByFiscalCodeAndAcquirerId("RNZPMP80A44X000M", ACQUIRER_ID))
-                .thenReturn(Optional.of(merchant));
+        when(repositoryMock.findByFiscalCodeAndAcquirerId(anyString(), eq(ACQUIRER_ID)))
+                .thenAnswer(invocation -> "RNZPMP80A44X000M".equals(invocation.getArgument(0))
+                        ? Optional.of(merchant) : Optional.empty());
         doAnswer(invocation -> {
             if ("RNZPMP80A44X000M".equals(invocation.getArgument(2))) {
                 throw new MerchantBlacklistDeniedException();
             }
             return null;
         }).when(merchantBlacklistService)
-                .checkAdhesion(eq(INITIATIVE_ID), eq("RNZPMP80A44X000M"), anyString());
+                .checkAdhesion(eq(INITIATIVE_ID), anyString(), anyString());
 
         uploadingMerchantService.execute(buildMessage(List.of(StorageEventDTOFaker.mockInstance(1))));
 
         verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, "RNZPMP80A44X000M", "01234567890");
         verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, "RNZPMP80A44X000M", "RNZPMP80A44X000M");
         verify(merchantFileRepositoryMock).setMerchantFileStatus(
-                INITIATIVE_ID, FILENAME, MerchantConstants.Status.MERCHANT_SAVING_KO);
+                INITIATIVE_ID, FILENAME, MerchantConstants.Status.PARTIALLY_PROCESSED);
         verify(auditUtilitiesMock).logUploadMerchantKO(INITIATIVE_ID, "ORGANIZATIONID1", FILENAME,
-                ExceptionCode.MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST);
+                ExceptionCode.MERCHANT_ADHESION_NOT_ALLOWED_BLACKLIST + " rows=[2]");
+        verify(repositoryMock, never()).save(merchant);
+        verify(repositoryMock, times(2)).save(any());
+        verify(commandsProducerMock, times(2)).sendCommand(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RNZPMP80A44X000N", "12345678901"})
+    void ingestionMerchantFile_savesOtherRowsWhenLaterRowIsBlacklisted(String blockedFiscalCode)
+            throws IOException {
+        configureMerchantFileDownloadMock(PATH_VALID_FILE_2);
+        InitiativeDTO initiative = InitiativeBeneficiaryViewDTOFaker.mockInstance(1);
+        initiative.setMerchantsBlacklist(true);
+        when(initiativeRestConnectorMock.getInitiativeDetail(INITIATIVE_ID)).thenReturn(initiative);
+        doAnswer(invocation -> {
+            if (blockedFiscalCode.equals(invocation.getArgument(1))) {
+                throw new MerchantBlacklistDeniedException();
+            }
+            return null;
+        }).when(merchantBlacklistService).checkAdhesion(eq(INITIATIVE_ID), anyString(), anyString());
+
+        uploadingMerchantService.execute(buildMessage(List.of(StorageEventDTOFaker.mockInstance(1))));
+
+        verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, "RNZPMP80A44X000M", "RNZPMP80A44X000M");
+        verify(merchantBlacklistService).checkAdhesion(INITIATIVE_ID, blockedFiscalCode, blockedFiscalCode);
+        verify(merchantFileRepositoryMock).setMerchantFileStatus(
+                INITIATIVE_ID, FILENAME, MerchantConstants.Status.PARTIALLY_PROCESSED);
+        verify(repositoryMock, times(2)).save(argThat(merchant -> !blockedFiscalCode.equals(merchant.getFiscalCode())));
+        verify(repositoryMock, never()).save(argThat(merchant -> blockedFiscalCode.equals(merchant.getFiscalCode())));
+        verify(commandsProducerMock, times(2)).sendCommand(any());
+    }
+
+    @Test
+    void ingestionMerchantFile_savesNothingWhenAllRowsAreBlacklisted() throws IOException {
+        configureMerchantFileDownloadMock(PATH_VALID_FILE_2);
+        InitiativeDTO initiative = InitiativeBeneficiaryViewDTOFaker.mockInstance(1);
+        initiative.setMerchantsBlacklist(true);
+        when(initiativeRestConnectorMock.getInitiativeDetail(INITIATIVE_ID)).thenReturn(initiative);
+        doThrow(new MerchantBlacklistDeniedException()).when(merchantBlacklistService)
+                .checkAdhesion(eq(INITIATIVE_ID), anyString(), anyString());
+
+        uploadingMerchantService.execute(buildMessage(List.of(StorageEventDTOFaker.mockInstance(1))));
+
+        verify(merchantBlacklistService, times(3)).checkAdhesion(eq(INITIATIVE_ID), anyString(), anyString());
+        verify(merchantFileRepositoryMock).setMerchantFileStatus(
+                INITIATIVE_ID, FILENAME, MerchantConstants.Status.MERCHANT_SAVING_KO);
         verify(repositoryMock, never()).save(any());
         verifyNoInteractions(commandsProducerMock);
     }
