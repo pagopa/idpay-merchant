@@ -289,11 +289,11 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
             Set<Integer> blockedRows = Boolean.TRUE.equals(initiativeDTO.getMerchantsBlacklist())
                     ? findBlacklistedRows(byteFile, initiativeId) : Set.of();
 
-            br.readLine(); // CSV header
+            var rows = br.lines().skip(1).iterator();
             int rowNumber = 1;
             int savedRows = 0;
-            String line;
-            while ((line = br.readLine()) != null) {
+            while (rows.hasNext()) {
+                String line = rows.next();
                 if (!blockedRows.contains(++rowNumber)) {
                     saveMerchantRow(line.split(COMMA), initiativeDTO, initiativeId);
                     savedRows++;
@@ -319,19 +319,18 @@ public class UploadingMerchantServiceImpl extends BaseKafkaConsumer<List<Storage
         Set<Integer> blockedRows = new LinkedHashSet<>();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(new ByteArrayInputStream(byteFile.toByteArray())))) {
-            reader.readLine(); // CSV header
+            var rows = reader.lines().skip(1).iterator();
             int rowNumber = 1;
-            String line;
-            while ((line = reader.readLine()) != null) {
+            while (rows.hasNext()) {
                 rowNumber++;
-                String[] fields = line.split(COMMA);
+                String[] fields = rows.next().split(COMMA);
                 Merchant merchant = findOrCreateMerchant(fields);
                 boolean alreadyAdhered = merchant.getInitiativeList() != null
                         && merchant.getInitiativeList().stream().anyMatch(i -> initiativeId.equals(i.getInitiativeId()));
                 if (!alreadyAdhered) {
                     try {
                         checkBlacklist(initiativeId, merchant, fields[VAT_INDEX]);
-                    } catch (MerchantBlacklistDeniedException e) {
+                    } catch (MerchantBlacklistDeniedException _) {
                         blockedRows.add(rowNumber);
                     }
                 }
