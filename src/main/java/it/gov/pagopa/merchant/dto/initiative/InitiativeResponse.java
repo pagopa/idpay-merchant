@@ -21,4 +21,6 @@ public class InitiativeResponse {
     private List<String> atecoCodes;
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Boolean merchantsBlacklist;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Boolean blacklisted;
 }

@@ -63,7 +63,6 @@ public class MerchantServiceImpl implements MerchantService {
   private final MerchantBlacklistService merchantBlacklistService;
 
   private static final int REWARD_BATCH_PAGE_SIZE = 100;
-  private static final String ONBOARDABLE = "ONBOARDABLE";
   private static final String NOT_ONBOARDABLE = "NOT_ONBOARDABLE";
 
   public MerchantServiceImpl(MerchantDetailService merchantDetailService,
@@ -247,7 +246,7 @@ public class MerchantServiceImpl implements MerchantService {
             ? remoteResponse.getContent()
             : Collections.emptyList();
 
-    applyBlacklistToOnboardableInitiatives(content, merchant);
+    applyBlacklistToInitiatives(content, merchant);
 
     long totalElements = remoteResponse != null
             ? remoteResponse.getTotalElements()
@@ -261,23 +260,21 @@ public class MerchantServiceImpl implements MerchantService {
     return new PageImpl<>(content, pageable, totalElements);
   }
 
-  private void applyBlacklistToOnboardableInitiatives(List<InitiativeResponse> initiatives, Merchant merchant) {
-    List<InitiativeResponse> candidates = initiatives.stream()
-            .filter(initiative -> ONBOARDABLE.equals(initiative.getOnboardStatus()))
+  private void applyBlacklistToInitiatives(List<InitiativeResponse> initiatives, Merchant merchant) {
+    Set<String> candidateIds = initiatives.stream()
             .filter(initiative -> Boolean.TRUE.equals(initiative.getMerchantsBlacklist()))
-            .toList();
-    if (candidates.isEmpty()) {
-      return;
-    }
-
-    Set<String> candidateIds = candidates.stream()
             .map(InitiativeResponse::getInitiativeId)
             .collect(Collectors.toSet());
-    Set<String> blockedIds = merchantBlacklistService.findBlockedInitiatives(
-            candidateIds, merchant.getFiscalCode(), merchant.getVatNumber());
-    candidates.stream()
-            .filter(initiative -> blockedIds.contains(initiative.getInitiativeId()))
-            .forEach(initiative -> initiative.setOnboardStatus(NOT_ONBOARDABLE));
+    Set<String> blockedIds = candidateIds.isEmpty() ? Set.of()
+            : merchantBlacklistService.findBlockedInitiatives(candidateIds, merchant.getFiscalCode(), merchant.getVatNumber());
+    for (InitiativeResponse initiative : initiatives) {
+      boolean blacklisted = Boolean.TRUE.equals(initiative.getMerchantsBlacklist())
+              && blockedIds.contains(initiative.getInitiativeId());
+      initiative.setBlacklisted(blacklisted);
+      if (blacklisted) {
+        initiative.setOnboardStatus(NOT_ONBOARDABLE);
+      }
+    }
   }
 
     @Override

@@ -776,11 +776,14 @@ class MerchantServiceImplTest {
             """, InitiativeResponse.class);
 
     assertEquals(Boolean.TRUE, initiative.getMerchantsBlacklist());
-    assertFalse(mapper.readTree(mapper.writeValueAsString(initiative)).has("merchantsBlacklist"));
+    initiative.setBlacklisted(true);
+    var response = mapper.readTree(mapper.writeValueAsString(initiative));
+    assertFalse(response.has("merchantsBlacklist"));
+    assertTrue(response.path("blacklisted").asBoolean());
   }
 
   @Test
-  void processMerchantInitiatives_appliesBlacklistToOnboardableInitiatives() {
+  void processMerchantInitiatives_reportsBlacklistRegardlessOfAtecoStatus() {
     Merchant merchant = Merchant.builder().fiscalCode("TEST_CF").vatNumber("01234567890")
             .atecoCodes(List.of("1234")).build();
     Pageable pageable = Pageable.ofSize(10);
@@ -793,16 +796,18 @@ class MerchantServiceImplTest {
     when(pdndConnectorMock.retrieveAtecoCodes("TEST_CF", List.of("1234"))).thenReturn(List.of("1234"));
     when(initiativeRestClientMock.searchInitiatives(any(), eq(pageable)))
             .thenReturn(ResponseEntity.ok(new PageResponse<>(initiatives, 0, 10, 4)));
-    when(merchantBlacklistService.findBlockedInitiatives(Set.of("blocked", "allowed"), "TEST_CF", "01234567890"))
-            .thenReturn(Set.of("blocked"));
+    when(merchantBlacklistService.findBlockedInitiatives(Set.of("blocked", "allowed", "atecoDenied"), "TEST_CF", "01234567890"))
+            .thenReturn(Set.of("blocked", "atecoDenied"));
 
     Page<InitiativeResponse> result = merchantService.processMerchantInitiatives(MERCHANT_ID, null, pageable);
 
     assertEquals(4, result.getTotalElements());
     assertEquals(List.of("NOT_ONBOARDABLE", "ONBOARDABLE", "NOT_ONBOARDABLE", "ONBOARDABLE"),
             result.getContent().stream().map(InitiativeResponse::getOnboardStatus).toList());
+    assertEquals(List.of(true, false, true, false),
+            result.getContent().stream().map(InitiativeResponse::getBlacklisted).toList());
     verify(merchantBlacklistService)
-            .findBlockedInitiatives(Set.of("blocked", "allowed"), "TEST_CF", "01234567890");
+            .findBlockedInitiatives(Set.of("blocked", "allowed", "atecoDenied"), "TEST_CF", "01234567890");
     verify(initiativeRestClientMock).searchInitiatives(any(), eq(pageable));
   }
 
