@@ -49,6 +49,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -83,6 +84,8 @@ class MerchantServiceImplTest {
   private InitiativeRestClient initiativeRestClientMock;
   @Mock
   private TransactionConnector transactionConnectorMock;
+  @Mock
+  private MerchantBlacklistService merchantBlacklistService;
 
   private MerchantServiceImpl merchantService;
 
@@ -114,7 +117,8 @@ class MerchantServiceImplTest {
         REALM,
         pdndConnectorMock,
         initiativeRestClientMock,
-        transactionConnectorMock);
+        transactionConnectorMock,
+        merchantBlacklistService);
   }
 
   @AfterEach
@@ -762,6 +766,49 @@ class MerchantServiceImplTest {
     assertEquals("initiative2", result.getContent().getFirst().getInitiativeId());
     verify(merchantRepositoryMock).save(merchant);
     verify(initiativeRestClientMock).searchInitiatives(any(), any());
+  }
+
+  @Test
+  void initiativeResponseReceivesBlacklistFlagWithoutExposingIt() {
+    var mapper = new it.gov.pagopa.common.config.JsonConfig().objectMapper();
+    InitiativeResponse initiative = mapper.readValue("""
+            {"initiativeId":"blocked","onboardStatus":"ONBOARDABLE","merchantsBlacklist":true}
+            """, InitiativeResponse.class);
+
+    assertEquals(Boolean.TRUE, initiative.getMerchantsBlacklist());
+    initiative.setBlacklisted(true);
+    var response = mapper.readTree(mapper.writeValueAsString(initiative));
+    assertFalse(response.has("merchantsBlacklist"));
+    assertTrue(response.path("blacklisted").asBoolean());
+  }
+
+  @Test
+  void processMerchantInitiatives_reportsBlacklistRegardlessOfAtecoStatus() {
+    Merchant merchant = Merchant.builder().fiscalCode("TEST_CF").vatNumber("01234567890")
+            .atecoCodes(List.of("1234")).build();
+    Pageable pageable = Pageable.ofSize(10);
+    List<InitiativeResponse> initiatives = List.of(
+            InitiativeResponse.builder().initiativeId("blocked").onboardStatus("ONBOARDABLE").merchantsBlacklist(true).build(),
+            InitiativeResponse.builder().initiativeId("allowed").onboardStatus("ONBOARDABLE").merchantsBlacklist(true).build(),
+            InitiativeResponse.builder().initiativeId("atecoDenied").onboardStatus("NOT_ONBOARDABLE").merchantsBlacklist(true).build(),
+            InitiativeResponse.builder().initiativeId("legacy").onboardStatus("ONBOARDABLE").build());
+    when(merchantRepositoryMock.findById(MERCHANT_ID)).thenReturn(Optional.of(merchant));
+    when(pdndConnectorMock.retrieveAtecoCodes("TEST_CF", List.of("1234"))).thenReturn(List.of("1234"));
+    when(initiativeRestClientMock.searchInitiatives(any(), eq(pageable)))
+            .thenReturn(ResponseEntity.ok(new PageResponse<>(initiatives, 0, 10, 4)));
+    when(merchantBlacklistService.findBlockedInitiatives(Set.of("blocked", "allowed", "atecoDenied"), "TEST_CF", "01234567890"))
+            .thenReturn(Set.of("blocked", "atecoDenied"));
+
+    Page<InitiativeResponse> result = merchantService.processMerchantInitiatives(MERCHANT_ID, null, pageable);
+
+    assertEquals(4, result.getTotalElements());
+    assertEquals(List.of("NOT_ONBOARDABLE", "ONBOARDABLE", "NOT_ONBOARDABLE", "ONBOARDABLE"),
+            result.getContent().stream().map(InitiativeResponse::getOnboardStatus).toList());
+    assertEquals(List.of(true, false, true, false),
+            result.getContent().stream().map(InitiativeResponse::getBlacklisted).toList());
+    verify(merchantBlacklistService)
+            .findBlockedInitiatives(Set.of("blocked", "allowed", "atecoDenied"), "TEST_CF", "01234567890");
+    verify(initiativeRestClientMock).searchInitiatives(any(), eq(pageable));
   }
 
   @Test
