@@ -34,6 +34,8 @@ public class ServiceExceptionConfig {
         // Forbidden
         exceptionMap.put(PointOfSaleNotAllowedException.class, HttpStatus.FORBIDDEN);
         exceptionMap.put(MerchantNotAllowedException.class, HttpStatus.FORBIDDEN);
+        exceptionMap.put(MerchantBlacklistDeniedException.class, HttpStatus.FORBIDDEN);
+        exceptionMap.put(MerchantBlacklistUnavailableException.class, HttpStatus.SERVICE_UNAVAILABLE);
 
 
       return exceptionMap;

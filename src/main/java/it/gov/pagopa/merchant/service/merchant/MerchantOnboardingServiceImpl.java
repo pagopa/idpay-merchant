@@ -29,6 +29,7 @@ public class MerchantOnboardingServiceImpl implements MerchantOnboardingService 
     private final MerchantRepository merchantRepository;
     private final InitiativeRestConnector initiativeRestConnector;
     private final PdndInfoCamereConnectorImpl pdndConnector;
+    private final MerchantBlacklistService merchantBlacklistService;
 
     @Override
     public OnboardingResponse onboardMerchant(String merchantId, String initiativeId) {
@@ -49,6 +50,10 @@ public class MerchantOnboardingServiceImpl implements MerchantOnboardingService 
             throw new MerchantAlreadyOnboardedException(
                     "Merchant with id [%s] is already onboarded on initiative [%s]"
                             .formatted(merchantId, initiativeId));
+        }
+
+        if (Boolean.TRUE.equals(initiative.getMerchantsBlacklist())) {
+            merchantBlacklistService.checkAdhesion(initiativeId, merchant.getFiscalCode(), merchant.getVatNumber());
         }
 
         if (!isEligible(merchant, initiative)) {

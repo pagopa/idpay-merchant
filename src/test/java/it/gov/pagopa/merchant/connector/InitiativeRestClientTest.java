@@ -9,6 +9,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -79,6 +82,23 @@ class InitiativeRestClientTest {
 
         assertNotNull(actual);
         assertEquals(INITIATIVE_ID, actual.getInitiativeId());
+        assertNull(actual.getMerchantsBlacklist());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = {false, true})
+    void getInitiativeDetailWithMerchantsBlacklist(Boolean merchantsBlacklist) {
+        stubFor(get(urlEqualTo("/idpay/initiative/" + INITIATIVE_ID))
+                .willReturn(okJson("""
+                        {
+                          "initiativeId": "INITIATIVE_ID",
+                          "merchantsBlacklist": %s
+                        }
+                        """.formatted(merchantsBlacklist))));
+
+        assertEquals(merchantsBlacklist,
+                restConnector.getInitiativeDetail(INITIATIVE_ID).getMerchantsBlacklist());
     }
 
     @Test

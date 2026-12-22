@@ -7,6 +7,8 @@ import it.gov.pagopa.merchant.dto.initiative.AdditionalInfoDTO;
 import it.gov.pagopa.merchant.dto.initiative.GeneralInfoDTO;
 import it.gov.pagopa.merchant.dto.initiative.InitiativeDTO;
 import it.gov.pagopa.merchant.exception.custom.MerchantAlreadyOnboardedException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistDeniedException;
+import it.gov.pagopa.merchant.exception.custom.MerchantBlacklistUnavailableException;
 import it.gov.pagopa.merchant.exception.custom.MerchantNotEligibleException;
 import it.gov.pagopa.merchant.exception.custom.MerchantNotFoundException;
 import it.gov.pagopa.merchant.model.Initiative;
@@ -37,6 +39,9 @@ class MerchantOnboardingServiceImplTest {
     @Mock
     private PdndInfoCamereConnectorImpl pdndConnector;
 
+    @Mock
+    private MerchantBlacklistService merchantBlacklistService;
+
     private MerchantOnboardingServiceImpl merchantOnboardingService;
 
     @BeforeEach
@@ -44,7 +49,31 @@ class MerchantOnboardingServiceImplTest {
         merchantOnboardingService = new MerchantOnboardingServiceImpl(
                 merchantRepository,
                 initiativeRestConnector,
-                pdndConnector);
+                pdndConnector, merchantBlacklistService);
+    }
+
+    @Test
+    void blacklistMatchBlocksOnboarding() {
+        assertBlacklistFailure(new MerchantBlacklistDeniedException());
+    }
+
+    @Test
+    void unavailableBlacklistBlocksOnboarding() {
+        assertBlacklistFailure(new MerchantBlacklistUnavailableException(null));
+    }
+
+    private void assertBlacklistFailure(RuntimeException failure) {
+        Merchant merchant = Merchant.builder().fiscalCode("CF").vatNumber("01234567890").build();
+        when(merchantRepository.findById("merchant")).thenReturn(Optional.of(merchant));
+        when(initiativeRestConnector.getInitiativeDetail("initiative"))
+                .thenReturn(InitiativeDTO.builder().merchantsBlacklist(true).build());
+        doThrow(failure).when(merchantBlacklistService)
+                .checkAdhesion("initiative", "CF", "01234567890");
+
+        assertSame(failure, assertThrows(failure.getClass(),
+                () -> merchantOnboardingService.onboardMerchant("merchant", "initiative")));
+        verify(merchantRepository, never()).save(any());
+        verifyNoInteractions(pdndConnector);
     }
 
     @Test
