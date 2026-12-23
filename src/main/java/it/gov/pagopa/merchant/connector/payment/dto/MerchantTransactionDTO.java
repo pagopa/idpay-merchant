@@ -23,6 +23,7 @@ public class MerchantTransactionDTO {
   @NotNull
   private Long effectiveAmountCents;
   private Long rewardAmountCents;
+  private Long partialReversalAmountCents;
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private LocalDateTime trxDate;
   private Long trxExpirationSeconds;
