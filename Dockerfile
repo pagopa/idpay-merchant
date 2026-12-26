@@ -6,7 +6,7 @@ FROM maven:3.9.16-amazoncorretto-25-alpine@sha256:a80b0474d68f8ebc05f6bb09e73810
 WORKDIR /build
 COPY . .
 
-RUN mvn clean package -DskipTests -Dtomcat.version=11.0.22
+RUN mvn clean package -DskipTests
 
 #
 # Docker RUNTIME
