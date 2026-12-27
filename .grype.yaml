@@ -20,6 +20,7 @@ ignore:
   # Spring Boot 4.2.1 (previously enforced via -Dtomcat.version=11.0.22 in the Dockerfile)
   - vulnerability: CVE-2026-43515   # tomcat-embed-core fixed in 11.0.22
   - vulnerability: GHSA-5m62-pw8w-7w9f # same advisory as CVE-2026-43515 (tomcat-embed-core)
-  # OpenSSL (Alpine libssl3/libcrypto3): resolved at build time via `apk --no-cache upgrade` to openssl 3.5.8-r0
-  - vulnerability: CVE-2026-18798   # openssl fixed in 3.5.8-r0 (Alpine 3.24)
-  - vulnerability: CVE-2026-63076   # openssl fixed in 3.5.8-r0 (Alpine 3.24)
+  # NOTE: the openssl ignores (CVE-2026-18798, CVE-2026-63076) previously kept here were
+  # removed 2026-12-27: the runtime base amazoncorretto:25-alpine3.24 (digest 1124f698...,
+  # rebuilt 2026-11-17) ships openssl 3.5.9-r0, already newer than the 3.5.8-r0 fix, so the
+  # findings no longer occur even without `apk --no-cache upgrade`.
