@@ -1,17 +1,17 @@
 #
 # Build
 #
-FROM maven:3.9.16-amazoncorretto-25-alpine@sha256:a80b0474d68f8ebc05f6bb09e738102d2961e2d47b30b661b099d08968a40f5a AS buildtime
+FROM maven:3.10.3-amazoncorretto-25-alpine@sha256:ea64b3455e4979fc23461603aa076b616788e0882028e6e341380b03f1aef825 AS buildtime
 
 WORKDIR /build
 COPY . .
 
-RUN mvn clean package -DskipTests -Dtomcat.version=11.0.22
+RUN mvn clean package -DskipTests
 
 #
 # Docker RUNTIME
 #
-FROM amazoncorretto:25-alpine3.24@sha256:2ad5f5cf03a3970f2478b130dc28f51b179ce13c58154fe3ec1a6fdeb3b86e3a AS runtime
+FROM amazoncorretto:25-alpine3.24@sha256:1124f698f69d2185828dbd1a1ebeb9aee21884ac64bed7af3deeafd20b21a9dc AS runtime
 
 RUN apk --no-cache upgrade \
 && apk --no-cache add shadow \
@@ -22,7 +22,7 @@ WORKDIR /app
 
 COPY --from=buildtime /build/target/*.jar /app/app.jar
 # The agent is enabled at runtime via JAVA_TOOL_OPTIONS.
-ADD https://github.com/microsoft/ApplicationInsights-Java/releases/download/3.7.9/applicationinsights-agent-3.7.9.jar /app/applicationinsights-agent.jar
+ADD https://github.com/microsoft/ApplicationInsights-Java/releases/download/3.7.11/applicationinsights-agent-3.7.11.jar /app/applicationinsights-agent.jar
 
 RUN chown -R runner:runner /app
 
